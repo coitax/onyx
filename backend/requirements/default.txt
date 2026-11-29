@@ -14,7 +14,7 @@ aiofiles==25.1.0
     #   unstructured-client
 aiohappyeyeballs==2.6.1
     # via aiohttp
-aiohttp==3.13.4
+aiohttp==3.14.5
     # via
     #   aiobotocore
     #   discord-py
@@ -941,6 +941,7 @@ types-s3transfer==0.14.0
     # via boto3-stubs
 typing-extensions==4.15.0
     # via
+    #   aiohttp
     #   aiosignal
     #   alembic
     #   anyio
@@ -1065,7 +1066,7 @@ xmlsec==1.3.14
     # via python3-saml
 xmltodict==1.0.2
     # via ddtrace
-yarl==1.22.0
+yarl==1.25.1
     # via aiohttp
 zeep==4.3.2
     # via simple-salesforce
