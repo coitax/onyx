@@ -555,7 +555,8 @@ export default function AddConnector({
                               const redirectUrl =
                                 await getConnectorOauthRedirectUrl(
                                   connector,
-                                  {}
+                                  {},
+                                  { adminPublic: true }
                                 );
                               // if redirect is supported, just use it
                               if (redirectUrl) {
@@ -619,6 +620,7 @@ export default function AddConnector({
                                   additionalFields={
                                     oauthDetails.additional_kwargs
                                   }
+                                  adminPublic
                                 />
                               ) : (
                                 <CreateCredential

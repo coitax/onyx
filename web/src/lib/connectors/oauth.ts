@@ -5,12 +5,17 @@ import { errorHandlingFetcher } from "../fetcher";
 
 export async function getConnectorOauthRedirectUrl(
   connector: ValidSources,
-  additional_kwargs: Record<string, string>
+  additional_kwargs: Record<string, string>,
+  options: { adminPublic?: boolean } = {}
 ): Promise<string | null> {
   const queryParams = new URLSearchParams({
     desired_return_url: window.location.href,
     ...additional_kwargs,
   });
+  // The backend only honors this for admins.
+  if (options.adminPublic) {
+    queryParams.set("admin_public", "true");
+  }
   const response = await fetch(
     `/api/connector/oauth/authorize/${connector}?${queryParams.toString()}`
   );

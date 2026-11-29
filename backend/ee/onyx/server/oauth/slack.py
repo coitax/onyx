@@ -20,6 +20,8 @@ from onyx.db.credentials import create_credential
 from onyx.db.engine.sql_engine import get_session
 from onyx.db.enums import Permission
 from onyx.db.models import User
+from onyx.error_handling.error_codes import OnyxErrorCode
+from onyx.error_handling.exceptions import OnyxError
 from onyx.redis.redis_pool import get_redis_client
 from onyx.server.documents.models import CredentialBase
 from shared_configs.contextvars import get_current_tenant_id
@@ -132,10 +134,22 @@ def handle_slack_oauth_callback(
             detail=f"Slack OAuth failed - OAuth state key not found: key={r_key}",
         )
 
-    session_json = session_json_bytes.decode("utf-8")
-    try:
-        session = SlackOAuth.parse_session(session_json)
+    # The state is single-use: only the request that actually removes the key
+    # may proceed, so concurrent or replayed callbacks cannot reuse it.
+    if not r.delete(r_key):
+        raise HTTPException(
+            status_code=400,
+            detail="Slack OAuth failed - OAuth state already used",
+        )
 
+    session = SlackOAuth.parse_session(session_json_bytes.decode("utf-8"))
+    if session.email != user.email:
+        raise OnyxError(
+            OnyxErrorCode.UNAUTHORIZED,
+            "OAuth state was not issued to the current user",
+        )
+
+    try:
         if not DEV_MODE:
             redirect_uri = SlackOAuth.REDIRECT_URI
         else:
@@ -182,8 +196,6 @@ def handle_slack_oauth_callback(
                 "message": f"An error occurred during Slack OAuth: {str(e)}",
             },
         )
-    finally:
-        r.delete(r_key)
 
     # return the result
     return JSONResponse(

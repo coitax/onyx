@@ -71,7 +71,11 @@ export default function CredentialSection({
       if (oauthDetails.additional_kwargs.length > 0) {
         setShowCreateCredential(true);
       } else {
-        const redirectUrl = await getConnectorOauthRedirectUrl(sourceType, {});
+        const redirectUrl = await getConnectorOauthRedirectUrl(
+          sourceType,
+          {},
+          { adminPublic: true }
+        );
         if (redirectUrl) {
           window.location.href = redirectUrl;
         }
@@ -292,6 +296,7 @@ export default function CredentialSection({
                     <CreateStdOAuthCredential
                       sourceType={sourceType}
                       additionalFields={oauthDetails.additional_kwargs}
+                      adminPublic
                     />
                   ) : (
                     <CreateCredential
