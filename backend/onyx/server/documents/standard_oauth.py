@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from onyx.auth.permissions import require_permission
+from onyx.auth.schemas import UserRole
 from onyx.configs.app_configs import WEB_DOMAIN
 from onyx.configs.constants import DocumentSource
 from onyx.connectors.interfaces import OAuthConnector
@@ -20,6 +21,8 @@ from onyx.db.credentials import create_credential
 from onyx.db.engine.sql_engine import get_session
 from onyx.db.enums import Permission
 from onyx.db.models import User
+from onyx.error_handling.error_codes import OnyxErrorCode
+from onyx.error_handling.exceptions import OnyxError
 from onyx.redis.redis_pool import get_redis_client
 from onyx.server.documents.models import CredentialBase
 from onyx.utils.logger import setup_logger
@@ -34,6 +37,8 @@ _OAUTH_STATE_KEY_FMT = "oauth_state:{state}"
 _OAUTH_STATE_EXPIRATION_SECONDS = 10 * 60  # 10 minutes
 _DESIRED_RETURN_URL_KEY = "desired_return_url"
 _ADDITIONAL_KWARGS_KEY = "additional_kwargs"
+_USER_ID_KEY = "user_id"
+_ADMIN_PUBLIC_KEY = "admin_public"
 
 # Cache for OAuth connectors, populated at module load time
 _OAUTH_CONNECTORS: dict[DocumentSource, type[OAuthConnector]] = {}
@@ -90,7 +95,8 @@ def oauth_authorize(
     request: Request,
     source: DocumentSource,
     desired_return_url: Annotated[str | None, Query()] = None,
-    _: User = Depends(require_permission(Permission.BASIC_ACCESS)),
+    admin_public: Annotated[bool, Query()] = False,
+    user: User = Depends(require_permission(Permission.BASIC_ACCESS)),
 ) -> AuthorizeResponse:
     """Initiates the OAuth flow by redirecting to the provider's auth page"""
 
@@ -106,7 +112,7 @@ def oauth_authorize(
     # get additional kwargs from request
     # e.g. anything except for desired_return_url
     additional_kwargs = _get_additional_kwargs(
-        request, connector_cls, ["desired_return_url"]
+        request, connector_cls, ["desired_return_url", "admin_public"]
     )
 
     # store state in redis
@@ -120,6 +126,8 @@ def oauth_authorize(
             {
                 _DESIRED_RETURN_URL_KEY: desired_return_url,
                 _ADDITIONAL_KWARGS_KEY: additional_kwargs,
+                _USER_ID_KEY: str(user.id),
+                _ADMIN_PUBLIC_KEY: admin_public and user.role == UserRole.ADMIN,
             }
         ),
         ex=_OAUTH_STATE_EXPIRATION_SECONDS,
@@ -154,15 +162,29 @@ def oauth_callback(
 
     # get state from redis
     redis_client = get_redis_client()
-    oauth_state_bytes = cast(
-        bytes, redis_client.get(_OAUTH_STATE_KEY_FMT.format(state=state))
-    )
+    state_key = _OAUTH_STATE_KEY_FMT.format(state=state)
+    oauth_state_bytes = cast(bytes, redis_client.get(state_key))
     if not oauth_state_bytes:
         raise HTTPException(status_code=400, detail="Invalid OAuth state")
+
+    # The state is single-use: only the request that actually removes the key
+    # may proceed, so concurrent or replayed callbacks cannot reuse it.
+    if not redis_client.delete(state_key):
+        raise HTTPException(status_code=400, detail="Invalid OAuth state")
+
     oauth_state = json.loads(oauth_state_bytes.decode("utf-8"))
+
+    if oauth_state.get(_USER_ID_KEY) != str(user.id):
+        raise OnyxError(
+            OnyxErrorCode.UNAUTHORIZED,
+            "OAuth state was not issued to the current user",
+        )
 
     desired_return_url = cast(str, oauth_state[_DESIRED_RETURN_URL_KEY])
     additional_kwargs = cast(dict[str, str], oauth_state[_ADDITIONAL_KWARGS_KEY])
+    admin_public = (
+        oauth_state.get(_ADMIN_PUBLIC_KEY) is True and user.role == UserRole.ADMIN
+    )
 
     base_url = WEB_DOMAIN
     token_info = connector_cls.oauth_code_to_token(base_url, code, additional_kwargs)
@@ -170,7 +192,7 @@ def oauth_callback(
     # Create a new credential with the token info
     credential_data = CredentialBase(
         credential_json=token_info,
-        admin_public=True,  # Or based on some logic/parameter
+        admin_public=admin_public,
         source=source,
         name=f"{source.title()} OAuth Credential",
     )
