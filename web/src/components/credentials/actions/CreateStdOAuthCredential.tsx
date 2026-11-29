@@ -15,11 +15,13 @@ type formType = {
 export function CreateStdOAuthCredential({
   sourceType,
   additionalFields,
+  adminPublic = false,
 }: {
   // Source information
   sourceType: ValidSources;
 
   additionalFields: OAuthAdditionalKwargDescription[];
+  adminPublic?: boolean;
 }) {
   const handleSubmit = async (
     values: formType,
@@ -36,7 +38,9 @@ export function CreateStdOAuthCredential({
     setSubmitting(true);
     formikHelpers.setSubmitting(true);
 
-    const redirectUrl = await getConnectorOauthRedirectUrl(sourceType, values);
+    const redirectUrl = await getConnectorOauthRedirectUrl(sourceType, values, {
+      adminPublic,
+    });
 
     if (!redirectUrl) {
       throw new Error("No redirect URL found for OAuth connector");
