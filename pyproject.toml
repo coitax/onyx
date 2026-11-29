@@ -197,6 +197,8 @@ model_server = [
 
 [tool.uv]
 default-groups = ["backend", "dev", "ee", "model_server"]
+# pillow is only pulled in transitively; 12.x crashes natively when loading crafted IPTC images
+constraint-dependencies = ["pillow>=13.0.0"]
 
 [tool.mypy]
 plugins = "sqlalchemy.ext.mypy.plugin"
